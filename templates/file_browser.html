@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+
+{% block title %}File Browser - BSE Platform{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1><i class="fas fa-folder me-2"></i>PDF File Browser</h1>
+                <p class="text-muted mb-0">Browse and download your extracted PDF files</p>
+            </div>
+            <div>
+                <a href="{{ url_for('extract_form') }}" class="btn btn-primary">
+                    <i class="fas fa-download me-2"></i>Download More
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Breadcrumb Navigation -->
+<div class="row mb-3">
+    <div class="col-12">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb bg-light p-3 rounded">
+                <li class="breadcrumb-item">
+                    <a href="{{ url_for('file_browser') }}">
+                        <i class="fas fa-home me-1"></i>Storage
+                    </a>
+                </li>
+                {% for crumb in breadcrumb %}
+                    <li class="breadcrumb-item">
+                        <a href="{{ url_for('file_browser', path=crumb.path) }}">{{ crumb.name }}</a>
+                    </li>
+                {% endfor %}
+                {% if current_path %}
+                    <li class="breadcrumb-item active" aria-current="page">Current Directory</li>
+                {% endif %}
+            </ol>
+        </nav>
+    </div>
+</div>
+
+<!-- File Listing -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-folder-open me-2"></i>
+                    {% if current_path %}
+                        {{ current_path.split('/')[-1] }}
+                    {% else %}
+                        PDF Files
+                    {% endif %}
+                    <span class="badge bg-secondary">{{ items|length }}</span>
+                </h5>
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-secondary" id="view-toggle" onclick="toggleView()" title="Toggle View">
+                        <i class="fas fa-th-list"></i>
+                    </button>
+                    <button class="btn btn-outline-info" onclick="refreshDirectory()" title="Refresh">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <div class="card-body p-0">
+                {% if items %}
+                    <!-- Table View (Default) -->
+                    <div id="table-view">
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th><i class="fas fa-file me-2"></i>Name</th>
+                                        <th><i class="fas fa-hdd me-2"></i>Size</th>
+                                        <th><i class="fas fa-clock me-2"></i>Modified</th>
+                                        <th><i class="fas fa-tools me-2"></i>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Parent directory link -->
+                                    {% if current_path %}
+                                    <tr class="table-active">
+                                        <td>
+                                            <a href="{{ url_for('file_browser', path=breadcrumb[-1].path if breadcrumb else '') }}" 
+                                               class="text-decoration-none text-primary">
+                                                <i class="fas fa-level-up-alt me-2"></i>.. (Parent Directory)
+                                            </a>
+                                        </td>
+                                        <td>-</td>
+                                        <td>-</td>
+                                        <td>-</td>
+                                    </tr>
+                                    {% endif %}
+                                    
+                                    <!-- Directories and files -->
+                                    {% for item in items %}
+                                    <tr>
+                                        <td>
+                                            {% if item.type == 'directory' %}
+                                                <a href="{{ url_for('file_browser', path=item.path) }}" 
+                                                   class="text-decoration-none text-primary">
+                                                    <i class="fas fa-folder text-warning me-2"></i>{{ item.name }}
+                                                </a>
+                                            {% else %}
+                                                <span class="text-dark">
+                                                    {% if item.name.endswith('.pdf') %}
+                                                        <i class="fas fa-file-pdf text-danger me-2"></i>
+                                                    {% else %}
+                                                        <i class="fas fa-file text-muted me-2"></i>
+                                                    {% endif %}
+                                                    {{ item.name }}
+                                                </span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if item.size %}
+                                                {% if item.size > 1024*1024 %}
+                                                    {{ "%.1f"|format(item.size/(1024*1024)) }} MB
+                                                {% elif item.size > 1024 %}
+                                                    {{ "%.1f"|format(item.size/1024) }} KB
+                                                {% else %}
+                                                    {{ item.size }} B
+                                                {% endif %}
+                                            {% else %}
+                                                <span class="text-muted">-</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            <span class="text-muted">
+                                                {{ item.modified.strftime('%Y-%m-%d %H:%M') if item.modified }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            {% if item.type == 'file' %}
+                                                <div class="btn-group btn-group-sm">
+                                                    <a href="{{ url_for('download_file', path=item.path) }}" 
+                                                       class="btn btn-outline-primary" title="Download">
+                                                        <i class="fas fa-download"></i>
+                                                    </a>
+                                                    {% if item.name.endswith('.pdf') %}
+                                                    <a href="{{ url_for('download_file', path=item.path) }}" 
+                                                       target="_blank" class="btn btn-outline-info" title="View PDF">
+                                                        <i class="fas fa-eye"></i>
+                                                    </a>
+                                                    {% endif %}
+                                                </div>
+                                            {% else %}
+                                                <a href="{{ url_for('file_browser', path=item.path) }}" 
+                                                   class="btn btn-sm btn-outline-secondary" title="Open Folder">
+                                                    <i class="fas fa-folder-open"></i>
+                                                </a>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    
+                    <!-- Card View (Alternative) -->
+                    <div id="card-view" style="display: none;">
+                        <div class="row g-3 p-3">
+                            <!-- Parent directory card -->
+                            {% if current_path %}
+                            <div class="col-md-3">
+                                <div class="card border-primary">
+                                    <div class="card-body text-center">
+                                        <i class="fas fa-level-up-alt fa-3x text-primary mb-2"></i>
+                                        <h6 class="card-title">Parent Directory</h6>
+                                        <a href="{{ url_for('file_browser', path=breadcrumb[-1].path if breadcrumb else '') }}" 
+                                           class="btn btn-sm btn-primary">
+                                            <i class="fas fa-arrow-up me-1"></i>Go Up
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+                            
+                            <!-- Directory and file cards -->
+                            {% for item in items %}
+                            <div class="col-md-3">
+                                <div class="card h-100 {{ 'border-warning' if item.type == 'directory' else 'border-light' }}">
+                                    <div class="card-body text-center">
+                                        {% if item.type == 'directory' %}
+                                            <i class="fas fa-folder fa-3x text-warning mb-2"></i>
+                                            <h6 class="card-title">{{ item.name }}</h6>
+                                            <p class="card-text text-muted small">Directory</p>
+                                            <a href="{{ url_for('file_browser', path=item.path) }}" 
+                                               class="btn btn-sm btn-warning">
+                                                <i class="fas fa-folder-open me-1"></i>Open
+                                            </a>
+                                        {% else %}
+                                            {% if item.name.endswith('.pdf') %}
+                                                <i class="fas fa-file-pdf fa-3x text-danger mb-2"></i>
+                                            {% else %}
+                                                <i class="fas fa-file fa-3x text-muted mb-2"></i>
+                                            {% endif %}
+                                            <h6 class="card-title" title="{{ item.name }}">
+                                                {{ item.name[:20] + '...' if item.name|length > 20 else item.name }}
+                                            </h6>
+                                            <p class="card-text text-muted small">
+                                                {% if item.size > 1024*1024 %}
+                                                    {{ "%.1f"|format(item.size/(1024*1024)) }} MB
+                                                {% elif item.size > 1024 %}
+                                                    {{ "%.1f"|format(item.size/1024) }} KB
+                                                {% else %}
+                                                    {{ item.size }} B
+                                                {% endif %}
+                                            </p>
+                                            <div class="btn-group btn-group-sm">
+                                                <a href="{{ url_for('download_file', path=item.path) }}" 
+                                                   class="btn btn-primary" title="Download">
+                                                    <i class="fas fa-download"></i>
+                                                </a>
+                                                {% if item.name.endswith('.pdf') %}
+                                                <a href="{{ url_for('download_file', path=item.path) }}" 
+                                                   target="_blank" class="btn btn-info" title="View">
+                                                    <i class="fas fa-eye"></i>
+                                                </a>
+                                                {% endif %}
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                    <div class="card-footer text-muted small">
+                                        <i class="fas fa-clock me-1"></i>
+                                        {{ item.modified.strftime('%m/%d %H:%M') if item.modified }}
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    
+                {% else %}
+                    <div class="text-center py-5">
+                        <i class="fas fa-folder-open fa-4x text-muted mb-3"></i>
+                        <h4 class="text-muted">Empty Directory</h4>
+                        <p class="text-muted">
+                            {% if current_path %}
+                                This folder is empty. <a href="{{ url_for('file_browser') }}">Go back to root</a> or <a href="{{ url_for('extract_form') }}">start a new extraction</a>.
+                            {% else %}
+                                No PDF files found. <a href="{{ url_for('extract_form') }}">Start extracting announcements</a> to see files here.
+                            {% endif %}
+                        </p>
+                    </div>
+                {% endif %}
+            </div>
+            
+            {% if items and items|length > 0 %}
+            <div class="card-footer bg-light">
+                <div class="row text-center text-md-start">
+                    <div class="col-md-6">
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            {{ items|selectattr("type", "equalto", "directory")|list|length }} folder(s), 
+                            {{ items|selectattr("type", "equalto", "file")|list|length }} file(s)
+                        </small>
+                    </div>
+                    <div class="col-md-6 text-md-end">
+                        <small class="text-muted">
+                            <i class="fas fa-hdd me-1"></i>
+                            Total size: 
+                            {% set total_size = items|selectattr("size")|map(attribute="size")|sum %}
+                            {% if total_size > 1024*1024 %}
+                                {{ "%.1f"|format(total_size/(1024*1024)) }} MB
+                            {% elif total_size > 1024 %}
+                                {{ "%.1f"|format(total_size/1024) }} KB
+                            {% else %}
+                                {{ total_size }} B
+                            {% endif %}
+                        </small>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card bg-light">
+            <div class="card-body">
+                <h6 class="card-title"><i class="fas fa-bolt me-2"></i>Quick Actions</h6>
+                <div class="btn-group btn-group-sm">
+                    <a href="{{ url_for('file_browser') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-home me-1"></i>Go to Root
+                    </a>
+                    <a href="{{ url_for('extract_form') }}" class="btn btn-outline-primary">
+                        <i class="fas fa-download me-1"></i>New Extraction
+                    </a>
+                    <a href="{{ url_for('announcements') }}" class="btn btn-outline-info">
+                        <i class="fas fa-table me-1"></i>View Database
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentView = 'table';
+
+function toggleView() {
+    const tableView = document.getElementById('table-view');
+    const cardView = document.getElementById('card-view');
+    const toggleBtn = document.getElementById('view-toggle');
+    
+    if (currentView === 'table') {
+        tableView.style.display = 'none';
+        cardView.style.display = 'block';
+        toggleBtn.innerHTML = '<i class="fas fa-table"></i>';
+        currentView = 'card';
+    } else {
+        tableView.style.display = 'block';
+        cardView.style.display = 'none';
+        toggleBtn.innerHTML = '<i class="fas fa-th-list"></i>';
+        currentView = 'table';
+    }
+    
+    // Save preference in localStorage
+    localStorage.setItem('fileViewPreference', currentView);
+}
+
+function refreshDirectory() {
+    window.location.reload();
+}
+
+// Load saved view preference
+document.addEventListener('DOMContentLoaded', function() {
+    const savedView = localStorage.getItem('fileViewPreference');
+    if (savedView === 'card') {
+        toggleView();
+    }
+});
+
+// Handle keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    // Alt + Up = Go to parent directory
+    if (e.altKey && e.key === 'ArrowUp') {
+        e.preventDefault();
+        const parentLink = document.querySelector('a[title="Go Up"]') || 
+                          document.querySelector('.breadcrumb-item:nth-last-child(2) a');
+        if (parentLink) {
+            parentLink.click();
+        }
+    }
+    
+    // Alt + H = Go to home/root
+    if (e.altKey && e.key === 'h') {
+        e.preventDefault();
+        window.location.href = "{{ url_for('file_browser') }}";
+    }
+    
+    // Alt + V = Toggle view
+    if (e.altKey && e.key === 'v') {
+        e.preventDefault();
+        toggleView();
+    }
+});
+
+// Add tooltips for keyboard shortcuts
+document.addEventListener('DOMContentLoaded', function() {
+    // Add keyboard shortcut info to quick actions
+    const quickActions = document.querySelector('.card.bg-light .card-body');
+    if (quickActions) {
+        quickActions.innerHTML += `
+            <hr class="my-2">
+            <small class="text-muted">
+                <i class="fas fa-keyboard me-1"></i>Shortcuts: 
+                <kbd>Alt+↑</kbd> Parent, 
+                <kbd>Alt+H</kbd> Home, 
+                <kbd>Alt+V</kbd> Toggle View
+            </small>
+        `;
+    }
+});
+</script>
+{% endblock %}

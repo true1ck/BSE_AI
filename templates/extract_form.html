@@ -1,0 +1,558 @@
+{% extends "base.html" %}
+
+{% block title %}Extract Data - BSE Platform{% endblock %}
+
+{% block head %}
+<style>
+.progress-container {
+    display: none;
+}
+.progress-container.active {
+    display: block;
+}
+.log-container {
+    max-height: 400px;
+    overflow-y: auto;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 0.375rem;
+    padding: 1rem;
+    font-family: 'Courier New', monospace;
+    font-size: 0.875rem;
+}
+.log-entry {
+    margin-bottom: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 0.25rem;
+}
+.log-entry.info {
+    background: rgba(13, 202, 240, 0.1);
+    color: #0dcaf0;
+}
+.log-entry.success {
+    background: rgba(25, 135, 84, 0.1);
+    color: #198754;
+}
+.log-entry.warning {
+    background: rgba(255, 193, 7, 0.1);
+    color: #ffc107;
+}
+.log-entry.error {
+    background: rgba(220, 53, 69, 0.1);
+    color: #dc3545;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1><i class="fas fa-download me-2"></i>BSE Data Extraction</h1>
+                <p class="text-muted mb-0">Configure and run BSE announcements extraction</p>
+            </div>
+            <div>
+                <span class="badge bg-{{ 'warning' if extraction_status.running else 'success' }} fs-6" id="status-indicator">
+                    {% if extraction_status.running %}
+                        <i class="fas fa-spinner fa-spin me-2"></i>Running
+                    {% else %}
+                        <i class="fas fa-check-circle me-2"></i>Ready
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Extraction Form -->
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-cogs me-2"></i>Extraction Configuration
+                </h5>
+            </div>
+            <form method="POST" action="{{ url_for('run_extraction') }}" id="extractForm">
+                <div class="card-body">
+                    <div class="row g-3">
+                        <!-- Date Range -->
+                        <div class="col-md-6">
+                            <label for="start_date" class="form-label">
+                                <i class="fas fa-calendar-alt me-1"></i>Start Date
+                            </label>
+                            <input type="date" class="form-control" id="start_date" name="start_date" 
+                                   value="">
+                            <small class="form-text text-muted">Beginning of date range</small>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label for="end_date" class="form-label">
+                                <i class="fas fa-calendar-alt me-1"></i>End Date
+                            </label>
+                            <input type="date" class="form-control" id="end_date" name="end_date"
+                                   value="">
+                            <small class="form-text text-muted">End of date range</small>
+                        </div>
+                        
+                        <!-- Options -->
+                        <div class="col-md-6">
+                            <label for="download_limit" class="form-label">
+                                <i class="fas fa-download me-1"></i>PDF Download Limit
+                            </label>
+                            <input type="number" class="form-control" id="download_limit" name="download_limit" 
+                                   min="0" max="100" placeholder="10">
+                            <small class="form-text text-muted">Max PDFs to download (0 = unlimited)</small>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label">
+                                <i class="fas fa-sliders-h me-1"></i>Extraction Mode
+                            </label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="extract_only" name="extract_only">
+                                <label class="form-check-label" for="extract_only">
+                                    Extract data only (skip PDF downloads)
+                                </label>
+                            </div>
+                            <small class="form-text text-muted">Faster processing, no PDF files</small>
+                        </div>
+                        
+                        <!-- Quick Date Presets -->
+                        <div class="col-12">
+                            <label class="form-label">
+                                <i class="fas fa-clock me-1"></i>Quick Date Presets
+                            </label>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-secondary" onclick="setDateRange(1)">Today</button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="setDateRange(3)">Last 3 Days</button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="setDateRange(7)">Last Week</button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="setDateRange(30)">Last Month</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card-footer">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <button type="submit" class="btn btn-primary me-2" id="startBtn" 
+                                    {{ 'disabled' if extraction_status.running }}>
+                                <i class="fas fa-play me-2"></i>Start Extraction
+                            </button>
+                            <button type="button" class="btn btn-secondary" onclick="clearForm()">
+                                <i class="fas fa-eraser me-2"></i>Clear
+                            </button>
+                        </div>
+                        <div>
+                            <small class="text-muted">
+                                <i class="fas fa-info-circle me-1"></i>
+                                Extraction typically takes 30-60 seconds per day
+                            </small>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+        
+        <!-- Progress Monitor -->
+        <div class="card mt-4 progress-container" id="progressCard">
+            <div class="card-header bg-primary text-white">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-spinner fa-spin me-2"></i>Extraction Progress
+                </h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="progress mb-2">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                             role="progressbar" style="width: 100%"></div>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <small id="progress-status" class="text-muted">Initializing...</small>
+                        <small id="progress-time" class="text-muted"></small>
+                    </div>
+                </div>
+                
+                <div class="log-container" id="logContainer">
+                    <div class="text-center text-muted">
+                        <i class="fas fa-clock me-1"></i>Waiting for logs...
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleAutoScroll()" id="autoScrollBtn">
+                    <i class="fas fa-scroll me-1"></i>Auto-scroll: ON
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-info" onclick="clearLogs()">
+                    <i class="fas fa-trash me-1"></i>Clear Logs
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="stopExtraction()" id="stopBtn" style="display:none;">
+                    <i class="fas fa-stop me-1"></i>Stop
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Sidebar -->
+    <div class="col-lg-4">
+        <!-- Current Status -->
+        <div class="card">
+            <div class="card-header">
+                <h6 class="card-title mb-0">
+                    <i class="fas fa-tachometer-alt me-2"></i>Current Status
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span>Service Status</span>
+                        <span class="badge bg-{{ 'warning' if extraction_status.running else 'success' }}" id="service-badge">
+                            {% if extraction_status.running %}
+                                <i class="fas fa-spinner fa-spin"></i> Running
+                            {% else %}
+                                <i class="fas fa-check"></i> Ready
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span>Last Run</span>
+                        <span class="badge bg-secondary" id="last-run">
+                            <i class="fas fa-clock"></i> N/A
+                        </span>
+                    </div>
+                </div>
+                
+                <div id="current-progress-info">
+                    {% if extraction_status.running %}
+                        <div class="alert alert-warning">
+                            <strong>Currently Running:</strong><br>
+                            <small>{{ extraction_status.progress }}</small>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-success">
+                            <i class="fas fa-check-circle me-2"></i>
+                            System ready for new extraction
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Recent Results -->
+        <div class="card mt-4">
+            <div class="card-header">
+                <h6 class="card-title mb-0">
+                    <i class="fas fa-history me-2"></i>Recent Extractions
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="list-group list-group-flush" id="recent-extractions">
+                    <div class="list-group-item border-0 px-0 py-2">
+                        <div class="d-flex justify-content-between">
+                            <small class="text-muted">Loading recent activity...</small>
+                            <span class="spinner-border spinner-border-sm"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Help & Tips -->
+        <div class="card mt-4">
+            <div class="card-header">
+                <h6 class="card-title mb-0">
+                    <i class="fas fa-lightbulb me-2"></i>Tips & Help
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="accordion accordion-flush" id="helpAccordion">
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="headingOne">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" 
+                                    data-bs-target="#collapseOne">
+                                Date Range Selection
+                            </button>
+                        </h2>
+                        <div id="collapseOne" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                            <div class="accordion-body">
+                                <small>
+                                    • Select a reasonable date range (1-30 days)<br>
+                                    • Larger ranges take longer to process<br>
+                                    • Recent dates have more available PDFs
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="headingTwo">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" 
+                                    data-bs-target="#collapseTwo">
+                                PDF Downloads
+                            </button>
+                        </h2>
+                        <div id="collapseTwo" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                            <div class="accordion-body">
+                                <small>
+                                    • Set download limit to control processing time<br>
+                                    • Use "Extract only" for faster data collection<br>
+                                    • PDFs are organized by company and category
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="headingThree">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" 
+                                    data-bs-target="#collapseThree">
+                                Performance
+                            </button>
+                        </h2>
+                        <div id="collapseThree" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                            <div class="accordion-body">
+                                <small>
+                                    • Typical processing: 10-20 announcements/minute<br>
+                                    • PDF downloads add 5-10 seconds per file<br>
+                                    • Monitor progress in real-time
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let autoScroll = true;
+let statusInterval;
+let startTime;
+
+// Initialize
+document.addEventListener('DOMContentLoaded', function() {
+    updateStatus();
+    startStatusMonitoring();
+    loadRecentExtractions();
+    
+    // Set default date range to last week
+    setDateRange(7);
+});
+
+// Date range functions
+function setDateRange(days) {
+    const endDate = new Date();
+    const startDate = new Date();
+    startDate.setDate(endDate.getDate() - days + 1);
+    
+    document.getElementById('start_date').value = startDate.toISOString().split('T')[0];
+    document.getElementById('end_date').value = endDate.toISOString().split('T')[0];
+}
+
+function clearForm() {
+    document.getElementById('extractForm').reset();
+    setDateRange(7);
+}
+
+// Status monitoring
+function startStatusMonitoring() {
+    statusInterval = setInterval(updateStatus, 2000);
+}
+
+function updateStatus() {
+    fetch('/api/extraction_status')
+        .then(response => response.json())
+        .then(status => {
+            // Update indicators
+            const statusIndicator = document.getElementById('status-indicator');
+            const serviceBadge = document.getElementById('service-badge');
+            const startBtn = document.getElementById('startBtn');
+            const progressCard = document.getElementById('progressCard');
+            
+            if (status.running) {
+                statusIndicator.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Running';
+                statusIndicator.className = 'badge bg-warning fs-6';
+                serviceBadge.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Running';
+                serviceBadge.className = 'badge bg-warning';
+                startBtn.disabled = true;
+                progressCard.classList.add('active');
+                
+                // Update progress info
+                document.getElementById('progress-status').textContent = status.progress || 'Processing...';
+                if (!startTime) startTime = new Date();
+                updateTimeElapsed();
+                
+                // Update logs
+                updateLogs(status.logs || []);
+                
+            } else {
+                statusIndicator.innerHTML = '<i class="fas fa-check-circle me-2"></i>Ready';
+                statusIndicator.className = 'badge bg-success fs-6';
+                serviceBadge.innerHTML = '<i class="fas fa-check"></i> Ready';
+                serviceBadge.className = 'badge bg-success';
+                startBtn.disabled = false;
+                
+                // If was running before, extraction just completed
+                if (progressCard.classList.contains('active')) {
+                    progressCard.classList.remove('active');
+                    startTime = null;
+                    showCompletionMessage();
+                    loadRecentExtractions();
+                }
+            }
+        })
+        .catch(error => {
+            console.error('Failed to update status:', error);
+        });
+}
+
+function updateTimeElapsed() {
+    if (startTime) {
+        const elapsed = Math.floor((new Date() - startTime) / 1000);
+        const minutes = Math.floor(elapsed / 60);
+        const seconds = elapsed % 60;
+        document.getElementById('progress-time').textContent = 
+            `${minutes}:${seconds.toString().padStart(2, '0')} elapsed`;
+    }
+}
+
+function updateLogs(logs) {
+    const logContainer = document.getElementById('logContainer');
+    
+    if (logs.length === 0) return;
+    
+    // Clear placeholder if exists
+    if (logContainer.querySelector('.text-center')) {
+        logContainer.innerHTML = '';
+    }
+    
+    // Add new log entries
+    logs.slice(-20).forEach(log => { // Show last 20 entries
+        const logEntry = document.createElement('div');
+        logEntry.className = 'log-entry';
+        
+        // Determine log level
+        const message = log.message.toLowerCase();
+        if (message.includes('error') || message.includes('failed')) {
+            logEntry.classList.add('error');
+        } else if (message.includes('warning')) {
+            logEntry.classList.add('warning');
+        } else if (message.includes('success') || message.includes('completed')) {
+            logEntry.classList.add('success');
+        } else {
+            logEntry.classList.add('info');
+        }
+        
+        logEntry.innerHTML = `
+            <small class="text-muted">[${new Date(log.timestamp).toLocaleTimeString()}]</small>
+            ${log.message}
+        `;
+        
+        logContainer.appendChild(logEntry);
+    });
+    
+    // Auto scroll to bottom
+    if (autoScroll) {
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+}
+
+function showCompletionMessage() {
+    const logContainer = document.getElementById('logContainer');
+    const completionEntry = document.createElement('div');
+    completionEntry.className = 'log-entry success';
+    completionEntry.innerHTML = `
+        <small class="text-muted">[${new Date().toLocaleTimeString()}]</small>
+        <strong>✅ Extraction completed successfully!</strong>
+    `;
+    logContainer.appendChild(completionEntry);
+    
+    if (autoScroll) {
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+}
+
+// Log controls
+function toggleAutoScroll() {
+    autoScroll = !autoScroll;
+    const btn = document.getElementById('autoScrollBtn');
+    btn.innerHTML = `<i class="fas fa-scroll me-1"></i>Auto-scroll: ${autoScroll ? 'ON' : 'OFF'}`;
+    btn.className = `btn btn-sm btn-outline-${autoScroll ? 'secondary' : 'warning'}`;
+}
+
+function clearLogs() {
+    document.getElementById('logContainer').innerHTML = `
+        <div class="text-center text-muted">
+            <i class="fas fa-clock me-1"></i>Logs cleared - waiting for new entries...
+        </div>
+    `;
+}
+
+function stopExtraction() {
+    // This would implement extraction stopping functionality
+    if (confirm('Are you sure you want to stop the current extraction?')) {
+        alert('Stop functionality would be implemented here');
+    }
+}
+
+function loadRecentExtractions() {
+    // Load recent extraction history
+    const container = document.getElementById('recent-extractions');
+    
+    // Simulate loading recent extractions
+    setTimeout(() => {
+        container.innerHTML = `
+            <div class="list-group-item border-0 px-0 py-2">
+                <div class="d-flex justify-content-between">
+                    <small>2024-09-21 11:30 AM</small>
+                    <span class="badge bg-success">6 items</span>
+                </div>
+                <small class="text-muted">Last successful extraction</small>
+            </div>
+            <div class="list-group-item border-0 px-0 py-2">
+                <div class="d-flex justify-content-between">
+                    <small>2024-09-20 09:15 AM</small>
+                    <span class="badge bg-info">12 items</span>
+                </div>
+                <small class="text-muted">Previous extraction</small>
+            </div>
+        `;
+    }, 1000);
+}
+
+// Form validation
+document.getElementById('extractForm').addEventListener('submit', function(e) {
+    const startDate = new Date(document.getElementById('start_date').value);
+    const endDate = new Date(document.getElementById('end_date').value);
+    
+    if (startDate > endDate) {
+        e.preventDefault();
+        alert('Start date cannot be later than end date');
+        return false;
+    }
+    
+    const daysDiff = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
+    if (daysDiff > 90) {
+        if (!confirm(`You selected ${daysDiff} days. This might take a long time. Continue?`)) {
+            e.preventDefault();
+            return false;
+        }
+    }
+    
+    startTime = new Date();
+    return true;
+});
+
+// Cleanup on page unload
+window.addEventListener('beforeunload', function() {
+    if (statusInterval) {
+        clearInterval(statusInterval);
+    }
+});
+</script>
+{% endblock %}

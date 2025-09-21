@@ -1,0 +1,79 @@
+# BSE Announcements Extractor Configuration - Simplified Version
+# This version can run without PostgreSQL for testing the scraper functionality
+
+# Database Configuration (will be enabled after PostgreSQL installation)
+database:
+  host: localhost
+  port: 5432
+  name: bse_announcements
+  username: postgres
+  password: ${DB_PASSWORD}
+  pool_size: 10
+  max_overflow: 20
+
+# BSE API Configuration
+bse_api:
+  base_url: "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
+  timeout: 15
+  max_retries: 3
+  retry_delay: 5
+  headers:
+    accept: "application/json, text/plain, */*"
+    accept-language: "en-US,en;q=0.9"
+    origin: "https://www.bseindia.com"
+    referer: "https://www.bseindia.com/"
+    user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+# Scraping Configuration
+scraping:
+  default_days_back: 7
+  batch_size: 100
+  concurrent_downloads: 3  # Reduced for initial testing
+  delay_between_requests: 1  # seconds
+  categories:
+    - name: "Company Update"
+      subcategories:
+        - "Award of Order / Receipt of Order"
+  
+# Storage Configuration
+storage:
+  pdf_base_path: "storage/pdfs"
+  data_path: "data"
+  max_file_size_mb: 50
+  allowed_extensions: [".pdf", ".xbrl", ".xml"]
+
+# Logging Configuration
+logging:
+  level: INFO
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file_path: "logs/bse_extractor.log"
+  max_file_size_mb: 10
+  backup_count: 5
+  console_output: true
+
+# Processing Configuration
+processing:
+  parallel_workers: 2  # Reduced for testing
+  pdf_processing_timeout: 30
+  nlp_processing_enabled: false
+  
+# Impact Scoring Configuration
+impact_scoring:
+  default_score: 0.5
+  keywords:
+    high_impact: ["order", "contract", "award", "acquisition", "merger"]
+    medium_impact: ["agreement", "partnership", "collaboration"]
+    low_impact: ["update", "clarification", "correction"]
+
+# Elasticsearch Configuration (Optional - disabled for now)
+elasticsearch:
+  enabled: false
+  host: localhost
+  port: 9200
+  index_name: "bse_announcements"
+
+# Monitoring and Alerts
+monitoring:
+  enable_alerts: false  # Disabled for testing
+  alert_threshold_errors: 10
+  health_check_interval: 300

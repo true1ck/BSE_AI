@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BSE Announcements Platform - Enhanced Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .dashboard-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2rem 0;
+            margin-bottom: 2rem;
+        }
+        .stat-card {
+            background: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s ease;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+        }
+        .chart-card {
+            background: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            height: 400px;
+        }
+        .data-table {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        .table-header {
+            background: #f8f9fa;
+            padding: 1rem;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .status-processed {
+            background: #d4edda;
+            color: #155724;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+        }
+        .status-unprocessed {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+        }
+        .pdf-link {
+            color: #007bff;
+            text-decoration: none;
+        }
+        .pdf-link:hover {
+            text-decoration: underline;
+        }
+        .loading {
+            text-align: center;
+            padding: 2rem;
+            color: #6c757d;
+        }
+        .navbar-brand {
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{{ url_for('dashboard') }}">
+                <i class="fas fa-building"></i> BSE Announcements Platform
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="{{ url_for('dashboard') }}"><i class="fas fa-home"></i> Dashboard</a>
+                <a class="nav-link" href="{{ url_for('announcements') }}"><i class="fas fa-list"></i> Announcements</a>
+                <a class="nav-link" href="{{ url_for('file_browser') }}"><i class="fas fa-folder"></i> Files</a>
+                <a class="nav-link" href="{{ url_for('extract_form') }}"><i class="fas fa-download"></i> Extract</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Header -->
+    <div class="dashboard-header">
+        <div class="container text-center">
+            <h1><i class="fas fa-chart-dashboard"></i> BSE Announcements Dashboard</h1>
+            <p class="lead">Real-time visualization of BSE announcements data and linked PDFs</p>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- Statistics Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3 mb-3">
+                <div class="stat-card text-center">
+                    <i class="fas fa-bullhorn text-primary fa-2x mb-2"></i>
+                    <div class="stat-value text-primary" id="total-announcements">{{ total_announcements or 0 }}</div>
+                    <div class="text-muted">Total Announcements</div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card text-center">
+                    <i class="fas fa-building text-success fa-2x mb-2"></i>
+                    <div class="stat-value text-success" id="total-companies">{{ total_companies or 0 }}</div>
+                    <div class="text-muted">Companies</div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card text-center">
+                    <i class="fas fa-check-circle text-info fa-2x mb-2"></i>
+                    <div class="stat-value text-info" id="processed-rate">
+                        {{ "%.1f"|format((processed_count / total_announcements * 100) if total_announcements > 0 else 0) }}%
+                    </div>
+                    <div class="text-muted">Processing Rate</div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="stat-card text-center">
+                    <i class="fas fa-file-pdf text-danger fa-2x mb-2"></i>
+                    <div class="stat-value text-danger" id="storage-size">0 MB</div>
+                    <div class="text-muted">PDF Storage Size</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="row mb-4">
+            <div class="col-md-6 mb-3">
+                <div class="chart-card">
+                    <h5><i class="fas fa-chart-pie"></i> Processing Status</h5>
+                    <canvas id="statusChart"></canvas>
+                </div>
+            </div>
+            <div class="col-md-6 mb-3">
+                <div class="chart-card">
+                    <h5><i class="fas fa-chart-bar"></i> Top Companies</h5>
+                    <canvas id="companyChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="data-table">
+            <div class="table-header d-flex justify-content-between align-items-center">
+                <h5><i class="fas fa-table"></i> Recent Announcements</h5>
+                <button class="btn btn-primary btn-sm" onclick="loadData()">
+                    <i class="fas fa-refresh"></i> Refresh
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="bg-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Company</th>
+                            <th>Headline</th>
+                            <th>Category</th>
+                            <th>PDF</th>
+                            <th>Size</th>
+                            <th>Status</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="announcements-tbody">
+                        <tr><td colspan="8" class="loading">Loading announcements...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <nav class="p-3">
+                <ul class="pagination justify-content-center mb-0" id="pagination">
+                    <!-- Pagination will be inserted here -->
+                </ul>
+            </nav>
+        </div>
+
+        <!-- Extraction Status (if running) -->
+        {% if extraction_status.running %}
+        <div class="row mt-4">
+            <div class="col-12">
+                <div class="alert alert-info">
+                    <h6><i class="fas fa-spinner fa-spin"></i> Extraction in Progress</h6>
+                    <p class="mb-0">{{ extraction_status.progress }}</p>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentPage = 1;
+        let statusChart, companyChart;
+        
+        // Load initial data
+        document.addEventListener('DOMContentLoaded', function() {
+            loadData();
+            loadCharts();
+        });
+        
+        async function loadData() {
+            try {
+                // Load statistics
+                const statsResponse = await fetch('/api/stats');
+                const stats = await statsResponse.json();
+                
+                if (stats.error) {
+                    console.error('Stats error:', stats.error);
+                    return;
+                }
+                
+                document.getElementById('total-announcements').textContent = stats.announcements_total || 0;
+                document.getElementById('total-companies').textContent = stats.companies_total || 0;
+                document.getElementById('processed-rate').textContent = (stats.processing_rate || 0) + '%';
+                document.getElementById('storage-size').textContent = (stats.storage_size_mb || 0) + ' MB';
+                
+                // Load announcements
+                await loadAnnouncements(currentPage);
+                
+            } catch (error) {
+                console.error('Error loading data:', error);
+            }
+        }
+        
+        async function loadAnnouncements(page = 1) {
+            try {
+                const response = await fetch(`/api/announcements?page=${page}&per_page=10`);
+                const data = await response.json();
+                
+                if (data.error) {
+                    console.error('Announcements error:', data.error);
+                    return;
+                }
+                
+                const tbody = document.getElementById('announcements-tbody');
+                tbody.innerHTML = '';
+                
+                data.data.forEach(ann => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td><strong>#${ann.id}</strong></td>
+                        <td>
+                            <strong>${ann.company_name}</strong><br>
+                            <small class="text-muted">${ann.bse_code}</small>
+                        </td>
+                        <td>
+                            <div style="max-width: 200px; overflow: hidden; text-overflow: ellipsis;">
+                                ${ann.headline.substring(0, 60)}${ann.headline.length > 60 ? '...' : ''}
+                            </div>
+                        </td>
+                        <td>
+                            <small>
+                                <strong>${ann.category}</strong><br>
+                                ${ann.subcategory}
+                            </small>
+                        </td>
+                        <td>
+                            ${ann.pdf_exists ? 
+                                `<a href="/pdf/${ann.id}" target="_blank" class="pdf-link">
+                                    <i class="fas fa-file-pdf"></i> View PDF
+                                </a>` : 
+                                '<span class="text-muted"><i class="fas fa-times"></i> Missing</span>'
+                            }
+                        </td>
+                        <td><small>${ann.file_size_mb} MB</small></td>
+                        <td>
+                            <span class="status-${ann.processed ? 'processed' : 'unprocessed'}">
+                                ${ann.processed ? '<i class="fas fa-check"></i> Processed' : '<i class="fas fa-clock"></i> Pending'}
+                            </span>
+                        </td>
+                        <td><small>${ann.created_at}</small></td>
+                    `;
+                    tbody.appendChild(row);
+                });
+                
+                // Update pagination
+                updatePagination(data.page, data.pages);
+                
+            } catch (error) {
+                console.error('Error loading announcements:', error);
+            }
+        }
+        
+        async function loadCharts() {
+            try {
+                const response = await fetch('/api/chart-data');
+                const data = await response.json();
+                
+                if (data.error) {
+                    console.error('Chart data error:', data.error);
+                    return;
+                }
+                
+                // Status Chart
+                const statusCtx = document.getElementById('statusChart').getContext('2d');
+                if (statusChart) statusChart.destroy();
+                statusChart = new Chart(statusCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Processed', 'Unprocessed'],
+                        datasets: [{
+                            data: [data.status_distribution.processed, data.status_distribution.unprocessed],
+                            backgroundColor: ['#28a745', '#dc3545'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { 
+                                position: 'bottom',
+                                labels: { padding: 20 }
+                            }
+                        }
+                    }
+                });
+                
+                // Company Chart
+                const companyCtx = document.getElementById('companyChart').getContext('2d');
+                if (companyChart) companyChart.destroy();
+                companyChart = new Chart(companyCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: data.top_companies.map(c => c.company),
+                        datasets: [{
+                            label: 'Announcements',
+                            data: data.top_companies.map(c => c.count),
+                            backgroundColor: '#007bff',
+                            borderColor: '#0056b3',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false }
+                        },
+                        scales: {
+                            y: { 
+                                beginAtZero: true,
+                                ticks: { precision: 0 }
+                            },
+                            x: {
+                                ticks: {
+                                    maxRotation: 45,
+                                    minRotation: 45
+                                }
+                            }
+                        }
+                    }
+                });
+                
+            } catch (error) {
+                console.error('Error loading charts:', error);
+            }
+        }
+        
+        function updatePagination(currentPage, totalPages) {
+            const pagination = document.getElementById('pagination');
+            pagination.innerHTML = '';
+            
+            // Previous button
+            const prevItem = document.createElement('li');
+            prevItem.className = `page-item ${currentPage === 1 ? 'disabled' : ''}`;
+            prevItem.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage - 1})">Previous</a>`;
+            pagination.appendChild(prevItem);
+            
+            // Page numbers
+            for (let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) {
+                const item = document.createElement('li');
+                item.className = `page-item ${i === currentPage ? 'active' : ''}`;
+                item.innerHTML = `<a class="page-link" href="#" onclick="changePage(${i})">${i}</a>`;
+                pagination.appendChild(item);
+            }
+            
+            // Next button
+            const nextItem = document.createElement('li');
+            nextItem.className = `page-item ${currentPage === totalPages ? 'disabled' : ''}`;
+            nextItem.innerHTML = `<a class="page-link" href="#" onclick="changePage(${currentPage + 1})">Next</a>`;
+            pagination.appendChild(nextItem);
+        }
+        
+        function changePage(page) {
+            if (page < 1) return;
+            currentPage = page;
+            loadAnnouncements(page);
+        }
+        
+        // Auto-refresh every 30 seconds
+        setInterval(loadData, 30000);
+        
+        // Refresh charts every 60 seconds
+        setInterval(loadCharts, 60000);
+    </script>
+</body>
+</html>

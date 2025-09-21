@@ -1,0 +1,470 @@
+{% extends "base.html" %}
+
+{% block title %}System Logs - BSE Platform{% endblock %}
+
+{% block head %}
+<style>
+.log-viewer {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: 'Courier New', Monaco, monospace;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    max-height: 600px;
+    overflow-y: auto;
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+
+.log-line {
+    margin-bottom: 0.25rem;
+    word-wrap: break-word;
+}
+
+.log-level-INFO { color: #4fc3f7; }
+.log-level-ERROR { color: #f44336; }
+.log-level-WARNING { color: #ff9800; }
+.log-level-SUCCESS { color: #4caf50; }
+.log-level-DEBUG { color: #9e9e9e; }
+
+.log-timestamp {
+    color: #888;
+    user-select: none;
+}
+
+.log-controls {
+    background: #f8f9fa;
+    border-radius: 0.5rem;
+    padding: 1rem;
+    margin-bottom: 1rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1><i class="fas fa-file-alt me-2"></i>System Logs</h1>
+                <p class="text-muted mb-0">Monitor BSE platform activity and debug issues</p>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-outline-secondary" onclick="refreshLogs()">
+                    <i class="fas fa-sync-alt me-2"></i>Refresh
+                </button>
+                <button class="btn btn-outline-info" onclick="downloadLogs()">
+                    <i class="fas fa-download me-2"></i>Download
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Log Controls -->
+<div class="row mb-3">
+    <div class="col-12">
+        <div class="log-controls">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label for="logLevel" class="form-label">
+                        <i class="fas fa-filter me-1"></i>Filter by Level
+                    </label>
+                    <select class="form-select" id="logLevel" onchange="filterLogs()">
+                        <option value="">All Levels</option>
+                        <option value="ERROR">Error</option>
+                        <option value="WARNING">Warning</option>
+                        <option value="INFO">Info</option>
+                        <option value="DEBUG">Debug</option>
+                        <option value="SUCCESS">Success</option>
+                    </select>
+                </div>
+                
+                <div class="col-md-3">
+                    <label for="logSearch" class="form-label">
+                        <i class="fas fa-search me-1"></i>Search Logs
+                    </label>
+                    <input type="text" class="form-control" id="logSearch" 
+                           placeholder="Search in log messages..." onkeyup="searchLogs()">
+                </div>
+                
+                <div class="col-md-2">
+                    <label for="maxLines" class="form-label">
+                        <i class="fas fa-list-ol me-1"></i>Max Lines
+                    </label>
+                    <select class="form-select" id="maxLines" onchange="filterLogs()">
+                        <option value="100">100</option>
+                        <option value="200" selected>200</option>
+                        <option value="500">500</option>
+                        <option value="1000">1000</option>
+                        <option value="0">All</option>
+                    </select>
+                </div>
+                
+                <div class="col-md-2">
+                    <div class="form-check mt-4">
+                        <input class="form-check-input" type="checkbox" id="autoRefresh" onchange="toggleAutoRefresh()">
+                        <label class="form-check-label" for="autoRefresh">
+                            Auto-refresh (5s)
+                        </label>
+                    </div>
+                </div>
+                
+                <div class="col-md-2">
+                    <button class="btn btn-outline-warning w-100" onclick="clearFilters()">
+                        <i class="fas fa-times me-1"></i>Clear
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Logs Display -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-terminal me-2"></i>Application Logs
+                    <span class="badge bg-secondary" id="logCount">{{ logs|length }}</span>
+                </h5>
+                <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-secondary" onclick="toggleWrap()" id="wrapBtn">
+                        <i class="fas fa-align-left"></i> Wrap
+                    </button>
+                    <button class="btn btn-outline-secondary" onclick="scrollToTop()">
+                        <i class="fas fa-arrow-up"></i> Top
+                    </button>
+                    <button class="btn btn-outline-secondary" onclick="scrollToBottom()">
+                        <i class="fas fa-arrow-down"></i> Bottom
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="log-viewer" id="logViewer">
+                    {% if logs %}
+                        {% for log in logs %}
+                            <div class="log-line" data-level="{{ log.split('|')[1].strip() if '|' in log else 'INFO' }}">{{ log }}</div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center text-muted py-5">
+                            <i class="fas fa-file-alt fa-3x mb-3"></i>
+                            <h5>No logs available</h5>
+                            <p>The log file is empty or doesn't exist yet.</p>
+                            <button class="btn btn-outline-primary" onclick="refreshLogs()">
+                                <i class="fas fa-sync-alt me-2"></i>Refresh
+                            </button>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% if logs %}
+            <div class="card-footer bg-light">
+                <div class="row text-center text-md-start">
+                    <div class="col-md-6">
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Showing <span id="visibleCount">{{ logs|length }}</span> of {{ logs|length }} log entries
+                        </small>
+                    </div>
+                    <div class="col-md-6 text-md-end">
+                        <small class="text-muted" id="lastUpdate">
+                            <i class="fas fa-clock me-1"></i>Last updated: {{ moment().format('YYYY-MM-DD HH:mm:ss') }}
+                        </small>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Log Statistics -->
+{% if logs %}
+<div class="row mt-4">
+    <div class="col-md-3">
+        <div class="card text-center bg-light">
+            <div class="card-body">
+                <h5 class="card-title text-danger" id="errorCount">0</h5>
+                <p class="card-text">Errors</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-light">
+            <div class="card-body">
+                <h5 class="card-title text-warning" id="warningCount">0</h5>
+                <p class="card-text">Warnings</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-light">
+            <div class="card-body">
+                <h5 class="card-title text-info" id="infoCount">0</h5>
+                <p class="card-text">Info</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center bg-light">
+            <div class="card-body">
+                <h5 class="card-title text-success" id="successCount">0</h5>
+                <p class="card-text">Success</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let autoRefreshInterval;
+let allLogs = [];
+let filteredLogs = [];
+let wrapEnabled = false;
+
+// Initialize
+document.addEventListener('DOMContentLoaded', function() {
+    initializeLogs();
+    updateLogStats();
+    scrollToBottom();
+});
+
+function initializeLogs() {
+    const logLines = document.querySelectorAll('.log-line');
+    allLogs = Array.from(logLines).map(line => ({
+        element: line,
+        text: line.textContent,
+        level: line.dataset.level || 'INFO'
+    }));
+    filteredLogs = [...allLogs];
+}
+
+function refreshLogs() {
+    window.location.reload();
+}
+
+function downloadLogs() {
+    // Create downloadable log file
+    const logContent = allLogs.map(log => log.text).join('\n');
+    const blob = new Blob([logContent], { type: 'text/plain' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.style.display = 'none';
+    a.href = url;
+    a.download = `bse_logs_${new Date().toISOString().split('T')[0]}.log`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+}
+
+function filterLogs() {
+    const level = document.getElementById('logLevel').value;
+    const maxLines = parseInt(document.getElementById('maxLines').value);
+    const searchTerm = document.getElementById('logSearch').value.toLowerCase();
+    
+    // Start with all logs
+    let filtered = [...allLogs];
+    
+    // Filter by level
+    if (level) {
+        filtered = filtered.filter(log => log.level === level);
+    }
+    
+    // Filter by search term
+    if (searchTerm) {
+        filtered = filtered.filter(log => 
+            log.text.toLowerCase().includes(searchTerm)
+        );
+    }
+    
+    // Limit number of lines
+    if (maxLines > 0) {
+        filtered = filtered.slice(-maxLines);
+    }
+    
+    filteredLogs = filtered;
+    updateLogDisplay();
+}
+
+function searchLogs() {
+    filterLogs();
+}
+
+function updateLogDisplay() {
+    const logViewer = document.getElementById('logViewer');
+    const logCount = document.getElementById('logCount');
+    const visibleCount = document.getElementById('visibleCount');
+    
+    // Clear current display
+    logViewer.innerHTML = '';
+    
+    if (filteredLogs.length === 0) {
+        logViewer.innerHTML = `
+            <div class="text-center text-muted py-5">
+                <i class="fas fa-search fa-3x mb-3"></i>
+                <h5>No matching logs found</h5>
+                <p>Try adjusting your filters or search criteria.</p>
+            </div>
+        `;
+    } else {
+        // Add filtered logs
+        filteredLogs.forEach(log => {
+            const logLine = log.element.cloneNode(true);
+            // Highlight search terms
+            const searchTerm = document.getElementById('logSearch').value;
+            if (searchTerm) {
+                const regex = new RegExp(`(${searchTerm})`, 'gi');
+                logLine.innerHTML = logLine.innerHTML.replace(regex, '<mark>$1</mark>');
+            }
+            logViewer.appendChild(logLine);
+        });
+    }
+    
+    // Update counts
+    logCount.textContent = filteredLogs.length;
+    if (visibleCount) {
+        visibleCount.textContent = filteredLogs.length;
+    }
+    
+    updateLogStats();
+}
+
+function clearFilters() {
+    document.getElementById('logLevel').value = '';
+    document.getElementById('logSearch').value = '';
+    document.getElementById('maxLines').value = '200';
+    filteredLogs = [...allLogs];
+    updateLogDisplay();
+}
+
+function toggleAutoRefresh() {
+    const checkbox = document.getElementById('autoRefresh');
+    if (checkbox.checked) {
+        autoRefreshInterval = setInterval(refreshLogs, 5000);
+    } else {
+        if (autoRefreshInterval) {
+            clearInterval(autoRefreshInterval);
+            autoRefreshInterval = null;
+        }
+    }
+}
+
+function toggleWrap() {
+    wrapEnabled = !wrapEnabled;
+    const logViewer = document.getElementById('logViewer');
+    const wrapBtn = document.getElementById('wrapBtn');
+    
+    if (wrapEnabled) {
+        logViewer.style.whiteSpace = 'normal';
+        logViewer.style.wordBreak = 'break-word';
+        wrapBtn.innerHTML = '<i class="fas fa-align-justify"></i> No Wrap';
+    } else {
+        logViewer.style.whiteSpace = 'nowrap';
+        logViewer.style.wordBreak = 'normal';
+        wrapBtn.innerHTML = '<i class="fas fa-align-left"></i> Wrap';
+    }
+}
+
+function scrollToTop() {
+    document.getElementById('logViewer').scrollTop = 0;
+}
+
+function scrollToBottom() {
+    const logViewer = document.getElementById('logViewer');
+    logViewer.scrollTop = logViewer.scrollHeight;
+}
+
+function updateLogStats() {
+    const errorCount = filteredLogs.filter(log => log.level === 'ERROR').length;
+    const warningCount = filteredLogs.filter(log => log.level === 'WARNING').length;
+    const infoCount = filteredLogs.filter(log => log.level === 'INFO').length;
+    const successCount = filteredLogs.filter(log => log.level === 'SUCCESS').length;
+    
+    const errorCountEl = document.getElementById('errorCount');
+    const warningCountEl = document.getElementById('warningCount');
+    const infoCountEl = document.getElementById('infoCount');
+    const successCountEl = document.getElementById('successCount');
+    
+    if (errorCountEl) errorCountEl.textContent = errorCount;
+    if (warningCountEl) warningCountEl.textContent = warningCount;
+    if (infoCountEl) infoCountEl.textContent = infoCount;
+    if (successCountEl) successCountEl.textContent = successCount;
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    // Ctrl + F = Focus search
+    if (e.ctrlKey && e.key === 'f') {
+        e.preventDefault();
+        document.getElementById('logSearch').focus();
+    }
+    
+    // Ctrl + R = Refresh
+    if (e.ctrlKey && e.key === 'r') {
+        e.preventDefault();
+        refreshLogs();
+    }
+    
+    // Ctrl + D = Download
+    if (e.ctrlKey && e.key === 'd') {
+        e.preventDefault();
+        downloadLogs();
+    }
+    
+    // Home = Scroll to top
+    if (e.key === 'Home') {
+        e.preventDefault();
+        scrollToTop();
+    }
+    
+    // End = Scroll to bottom
+    if (e.key === 'End') {
+        e.preventDefault();
+        scrollToBottom();
+    }
+});
+
+// Update timestamp
+function updateTimestamp() {
+    const lastUpdate = document.getElementById('lastUpdate');
+    if (lastUpdate) {
+        lastUpdate.innerHTML = `<i class="fas fa-clock me-1"></i>Last updated: ${new Date().toLocaleString()}`;
+    }
+}
+
+// Cleanup
+window.addEventListener('beforeunload', function() {
+    if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+    }
+});
+
+// Apply syntax highlighting for log levels
+function applyLogHighlighting() {
+    const logLines = document.querySelectorAll('.log-line');
+    logLines.forEach(line => {
+        const text = line.textContent;
+        if (text.includes('ERROR')) {
+            line.classList.add('log-level-ERROR');
+        } else if (text.includes('WARNING')) {
+            line.classList.add('log-level-WARNING');
+        } else if (text.includes('SUCCESS')) {
+            line.classList.add('log-level-SUCCESS');
+        } else if (text.includes('DEBUG')) {
+            line.classList.add('log-level-DEBUG');
+        } else {
+            line.classList.add('log-level-INFO');
+        }
+    });
+}
+
+// Apply highlighting on load
+document.addEventListener('DOMContentLoaded', applyLogHighlighting);
+</script>
+{% endblock %}

@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+
+{% block title %}Announcements - BSE Platform{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1><i class="fas fa-bullhorn me-2"></i>BSE Announcements</h1>
+                <p class="text-muted mb-0">Browse and search extracted announcements</p>
+            </div>
+            <div>
+                <a href="{{ url_for('extract_form') }}" class="btn btn-primary">
+                    <i class="fas fa-plus me-2"></i>New Extraction
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                <form method="GET" class="row g-3">
+                    <div class="col-md-4">
+                        <label for="search" class="form-label">Search</label>
+                        <input type="text" class="form-control" id="search" name="search" 
+                               value="{{ current_search }}" placeholder="Search in subject or content...">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="company" class="form-label">Company</label>
+                        <select class="form-select" id="company" name="company">
+                            <option value="">All Companies</option>
+                            {% for company in companies %}
+                                <option value="{{ company.name }}" {{ 'selected' if current_company == company.name }}>
+                                    {{ company.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="pdf_status" class="form-label">PDF Status</label>
+                        <select class="form-select" id="pdf_status" name="pdf_status">
+                            <option value="">All</option>
+                            <option value="downloaded" {{ 'selected' if current_pdf_status == 'downloaded' }}>Downloaded</option>
+                            <option value="not_downloaded" {{ 'selected' if current_pdf_status == 'not_downloaded' }}>Not Downloaded</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label d-block">&nbsp;</label>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fas fa-search me-2"></i>Filter
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results Table -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    Announcements 
+                    {% if pagination.total %}
+                        <span class="badge bg-secondary">{{ pagination.total }}</span>
+                    {% endif %}
+                </h5>
+                <div class="btn-group btn-group-sm">
+                    <input type="number" class="form-control" style="width: 80px;" 
+                           placeholder="20" id="per-page" value="{{ pagination.per_page or 20 }}">
+                    <button class="btn btn-outline-secondary" onclick="changePerPage()">
+                        <i class="fas fa-list"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                {% if announcements %}
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>Date</th>
+                                <th>Company</th>
+                                <th>Subject/Content</th>
+                                <th>Impact</th>
+                                <th>PDF</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for announcement in announcements %}
+                            <tr>
+                                <td>
+                                    <div class="text-nowrap">
+                                        {% if announcement.announcement_date %}
+                                            <strong>{{ announcement.announcement_date.strftime('%Y-%m-%d') }}</strong>
+                                            <br><small class="text-muted">{{ announcement.announcement_date.strftime('%H:%M') }}</small>
+                                        {% else %}
+                                            <span class="text-muted">N/A</span>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if announcement.company %}
+                                        <div class="company-info">
+                                            <strong>{{ announcement.company.name[:25] + '...' if announcement.company.name|length > 25 else announcement.company.name }}</strong>
+                                            {% if announcement.company.bse_code %}
+                                                <br><small class="badge bg-light text-dark">{{ announcement.company.bse_code }}</small>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                        <span class="text-muted">Unknown</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="announcement-content">
+                                        {% if announcement.headline %}
+                                            <strong class="d-block">{{ announcement.headline[:60] + '...' if announcement.headline|length > 60 else announcement.headline }}</strong>
+                                        {% endif %}
+                                        {% if announcement.content %}
+                                            <small class="text-muted">{{ announcement.content[:120] + '...' if announcement.content|length > 120 else announcement.content }}</small>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if announcement.impact_score %}
+                                        {% if announcement.impact_score >= 7 %}
+                                            <span class="badge bg-danger">High</span>
+                                        {% elif announcement.impact_score >= 4 %}
+                                            <span class="badge bg-warning">Medium</span>
+                                        {% else %}
+                                            <span class="badge bg-success">Low</span>
+                                        {% endif %}
+                                        <br><small class="text-muted">{{ announcement.impact_score }}/10</small>
+                                    {% else %}
+                                        <span class="badge bg-secondary">N/A</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-center">
+                                    {% if announcement.pdf_downloaded %}
+                                        <span class="badge bg-success mb-1">
+                                            <i class="fas fa-check-circle"></i> Downloaded
+                                        </span>
+                                        {% if announcement.local_pdf_path %}
+                                            <br><a href="{{ url_for('download_file', path=announcement.local_pdf_path.replace('storage/pdfs/', '')) }}" 
+                                                   class="btn btn-sm btn-outline-primary" target="_blank">
+                                                <i class="fas fa-download"></i> View
+                                            </a>
+                                        {% endif %}
+                                    {% elif announcement.pdf_url %}
+                                        <span class="badge bg-warning mb-1">
+                                            <i class="fas fa-clock"></i> Available
+                                        </span>
+                                        <br><a href="{{ announcement.pdf_url }}" class="btn btn-sm btn-outline-secondary" target="_blank">
+                                            <i class="fas fa-external-link-alt"></i> BSE
+                                        </a>
+                                    {% else %}
+                                        <span class="badge bg-secondary">
+                                            <i class="fas fa-times"></i> Not Available
+                                        </span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="btn-group btn-group-sm">
+                                        <button class="btn btn-outline-info" onclick="showAnnouncementDetails({{ announcement.announcement_id }})" 
+                                                title="View Details">
+                                            <i class="fas fa-eye"></i>
+                                        </button>
+                                        {% if announcement.pdf_url and not announcement.pdf_downloaded %}
+                                            <button class="btn btn-outline-success" onclick="downloadPDF({{ announcement.announcement_id }})" 
+                                                    title="Download PDF">
+                                                <i class="fas fa-download"></i>
+                                            </button>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination -->
+                {% if pagination.pages > 1 %}
+                <div class="card-footer">
+                    <nav aria-label="Announcements pagination">
+                        <ul class="pagination justify-content-center mb-0">
+                            <!-- Previous -->
+                            {% if pagination.has_prev %}
+                                <li class="page-item">
+                                    <a class="page-link" href="{{ url_for('announcements', page=pagination.page-1, per_page=pagination.per_page, search=current_search, company=current_company, pdf_status=current_pdf_status) }}">
+                                        <i class="fas fa-chevron-left"></i> Previous
+                                    </a>
+                                </li>
+                            {% endif %}
+                            
+                            <!-- Page numbers -->
+                            {% set start_page = [1, pagination.page - 2]|max %}
+                            {% set end_page = [pagination.pages, pagination.page + 2]|min %}
+                            
+                            {% if start_page > 1 %}
+                                <li class="page-item">
+                                    <a class="page-link" href="{{ url_for('announcements', page=1, per_page=pagination.per_page, search=current_search, company=current_company, pdf_status=current_pdf_status) }}">1</a>
+                                </li>
+                                {% if start_page > 2 %}
+                                    <li class="page-item disabled">
+                                        <span class="page-link">...</span>
+                                    </li>
+                                {% endif %}
+                            {% endif %}
+                            
+                            {% for page_num in range(start_page, end_page + 1) %}
+                                <li class="page-item {{ 'active' if page_num == pagination.page }}">
+                                    <a class="page-link" href="{{ url_for('announcements', page=page_num, per_page=pagination.per_page, search=current_search, company=current_company, pdf_status=current_pdf_status) }}">
+                                        {{ page_num }}
+                                    </a>
+                                </li>
+                            {% endfor %}
+                            
+                            {% if end_page < pagination.pages %}
+                                {% if end_page < pagination.pages - 1 %}
+                                    <li class="page-item disabled">
+                                        <span class="page-link">...</span>
+                                    </li>
+                                {% endif %}
+                                <li class="page-item">
+                                    <a class="page-link" href="{{ url_for('announcements', page=pagination.pages, per_page=pagination.per_page, search=current_search, company=current_company, pdf_status=current_pdf_status) }}">{{ pagination.pages }}</a>
+                                </li>
+                            {% endif %}
+                            
+                            <!-- Next -->
+                            {% if pagination.has_next %}
+                                <li class="page-item">
+                                    <a class="page-link" href="{{ url_for('announcements', page=pagination.page+1, per_page=pagination.per_page, search=current_search, company=current_company, pdf_status=current_pdf_status) }}">
+                                        Next <i class="fas fa-chevron-right"></i>
+                                    </a>
+                                </li>
+                            {% endif %}
+                        </ul>
+                    </nav>
+                    
+                    <div class="text-center mt-2">
+                        <small class="text-muted">
+                            Showing {{ ((pagination.page - 1) * pagination.per_page + 1) }} to {{ (pagination.page * pagination.per_page)|min(pagination.total) }} of {{ pagination.total }} announcements
+                        </small>
+                    </div>
+                </div>
+                {% endif %}
+                
+                {% else %}
+                <div class="text-center py-5">
+                    <i class="fas fa-inbox fa-4x text-muted mb-3"></i>
+                    <h4 class="text-muted">No announcements found</h4>
+                    <p class="text-muted">Try adjusting your search criteria or <a href="{{ url_for('extract_form') }}">start a new extraction</a>.</p>
+                    {% if current_search or current_company or current_pdf_status %}
+                        <a href="{{ url_for('announcements') }}" class="btn btn-outline-primary">
+                            <i class="fas fa-times me-2"></i>Clear Filters
+                        </a>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Announcement Details Modal -->
+<div class="modal fade" id="announcementModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Announcement Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="announcementDetails">
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function changePerPage() {
+    const perPage = document.getElementById('per-page').value;
+    const url = new URL(window.location.href);
+    url.searchParams.set('per_page', perPage);
+    url.searchParams.set('page', 1); // Reset to first page
+    window.location.href = url.toString();
+}
+
+function showAnnouncementDetails(announcementId) {
+    const modal = new bootstrap.Modal(document.getElementById('announcementModal'));
+    const modalBody = document.getElementById('announcementDetails');
+    
+    modalBody.innerHTML = `
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    `;
+    
+    modal.show();
+    
+    // This would be implemented as an API endpoint in the Flask app
+    // For now, show a placeholder
+    setTimeout(() => {
+        modalBody.innerHTML = `
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle me-2"></i>
+                Detailed view for announcement ID: ${announcementId}<br>
+                <small>Full implementation would fetch complete announcement data via API</small>
+            </div>
+        `;
+    }, 500);
+}
+
+function downloadPDF(announcementId) {
+    // This would trigger a server-side PDF download for the specific announcement
+    alert(`Download PDF for announcement ${announcementId} - This would trigger server-side download`);
+}
+
+// Auto-submit form on enter in search field
+document.getElementById('search').addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        e.target.form.submit();
+    }
+});
+</script>
+{% endblock %}
